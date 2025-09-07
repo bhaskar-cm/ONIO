@@ -1,0 +1,131 @@
+#include <WiFi.h>
+#include <DHT.h>
+#include <Servo.h>
+
+// -------------------- CONFIG --------------------
+#define DHTTYPE DHT22
+
+// DHT22 Pins
+#define DHTPIN1 4
+#define DHTPIN2 5
+#define DHTPIN3 18
+
+// Servo Pins
+#define SERVO1_PIN 13
+#define SERVO2_PIN 14
+#define SERVO3_PIN 27
+
+// Fan Pins
+#define FAN_PWM 25        // PWM pin for fan speed
+#define FAN_IN1 26        // Direction pin 1
+#define FAN_IN2 33        // Direction pin 2
+
+// Heater Pin
+#define HEATER_PIN 32
+
+// Thresholds
+#define TEMP_THRESHOLD 30.0   // °C threshold for servo action
+#define HEATER_ON_TEMP 22.0   // Heater turns on if below this
+#define FAN_ON_TEMP 28.0      // Fan turns on if above this
+
+// -------------------- OBJECTS --------------------
+DHT dht1(DHTPIN1, DHTTYPE);
+DHT dht2(DHTPIN2, DHTTYPE);
+DHT dht3(DHTPIN3, DHTTYPE);
+
+Servo servo1;
+Servo servo2;
+Servo servo3;
+
+// -------------------- SETUP --------------------
+void setup() {
+  Serial.begin(115200);
+
+  dht1.begin();
+  dht2.begin();
+  dht3.begin();
+
+  servo1.attach(SERVO1_PIN);
+  servo2.attach(SERVO2_PIN);
+  servo3.attach(SERVO3_PIN);
+
+  pinMode(FAN_PWM, OUTPUT);
+  pinMode(FAN_IN1, OUTPUT);
+  pinMode(FAN_IN2, OUTPUT);
+  pinMode(HEATER_PIN, OUTPUT);
+
+  // Initial states
+  analogWrite(FAN_PWM, 0);
+  digitalWrite(FAN_IN1, LOW);
+  digitalWrite(FAN_IN2, LOW);
+  digitalWrite(HEATER_PIN, LOW);
+
+  Serial.println("System Ready...");
+}
+
+// -------------------- LOOP --------------------
+void loop() {
+  float t1 = dht1.readTemperature();
+  float t2 = dht2.readTemperature();
+  float t3 = dht3.readTemperature();
+
+  Serial.printf("T1: %.2f | T2: %.2f | T3: %.2f\n", t1, t2, t3);
+
+  // ---- Servo Control ----
+  controlServo(servo1, t1);
+  controlServo(servo2, t2);
+  controlServo(servo3, t3);
+
+  // ---- Fan Control ----
+  float avgTemp = (t1 + t2 + t3) / 3.0;
+  controlFan(avgTemp);
+
+  // ---- Heater Control ----
+  controlHeater(avgTemp);
+
+  delay(2000);
+}
+
+// -------------------- FUNCTIONS --------------------
+void controlServo(Servo &servo, float temp) {
+  if (isnan(temp)) return;
+  if (temp > TEMP_THRESHOLD) {
+    servo.write(90);  // Rotate 90°
+  } else {
+    servo.write(0);   // Default position
+  }
+}
+
+void controlFan(float temp) {
+  if (isnan(temp)) return;
+
+  if (temp > FAN_ON_TEMP) {
+    int speed = map(temp, FAN_ON_TEMP, 40, 100, 255); // Map temp to PWM
+    speed = constrain(speed, 100, 255);
+
+    // Example: Forward direction
+    digitalWrite(FAN_IN1, HIGH);
+    digitalWrite(FAN_IN2, LOW);
+
+    ledcAttachPin(FAN_PWM, 0);       // channel 0
+    ledcSetup(0, 5000, 8);           // 5kHz, 8-bit
+    ledcWrite(0, speed);
+
+    Serial.printf("Fan ON | Speed: %d\n", speed);
+  } else {
+    ledcWrite(0, 0);
+    Serial.println("Fan OFF");
+  }
+}
+
+void controlHeater(float temp) {
+  if (isnan(temp)) return;
+
+  if (temp < HEATER_ON_TEMP) {
+    digitalWrite(HEATER_PIN, HIGH);
+    Serial.println("Heater ON");
+  } else {
+    digitalWrite(HEATER_PIN, LOW);
+    Serial.println("Heater OFF");
+  }
+}
